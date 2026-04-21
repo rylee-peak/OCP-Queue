@@ -45,7 +45,7 @@
 
         <div id="setup-warning" class="hidden mb-6 p-4 bg-amber-50 border border-amber-200 rounded-2xl text-sm text-amber-800">
             <p class="font-bold mb-1">⚠️ Connection Issues Detected</p>
-            <p>Ensure you have added this domain to **Platforms** in your Appwrite Project settings to allow CORS requests.</p>
+            <p>Ensure you have added this domain to **Platforms** in your Appwrite Project settings to allow CORS requests and created the collection <b>ocp_queue</b>.</p>
         </div>
 
         <main id="customer-view" class="space-y-6">
@@ -126,7 +126,7 @@
         const PROJECT_ID = "69e7e017002d8df055d0";
         const ENDPOINT = "https://sfo.cloud.appwrite.io/v1";
         const DATABASE_ID = "office_queue_db"; 
-        const COLLECTION_ID = "tickets";       
+        const COLLECTION_ID = "ocp_queue"; // Updated to use the new Table ID
 
         const client = new Client().setEndpoint(ENDPOINT).setProject(PROJECT_ID);
         const databases = new Databases(client);
@@ -137,6 +137,7 @@
             const warningEl = document.getElementById('setup-warning');
 
             try {
+                // client.ping() replacement via direct health fetch
                 const response = await fetch(`${ENDPOINT}/health/version`, {
                     headers: { 'x-appwrite-project': PROJECT_ID }
                 });
@@ -195,11 +196,10 @@
                 renderUI();
             } catch (error) {
                 console.error("Queue fetch failed:", error);
-                // If it fails, likely the collection doesn't exist yet
                 if (error.code === 404) {
                     document.getElementById('queue-list').innerHTML = `
                         <div class="p-8 text-center text-red-500 text-sm">
-                            Error: Collection not found.<br>Create 'tickets' collection in 'office_queue_db'.
+                            Error: Collection not found.<br>Create 'ocp_queue' collection in 'office_queue_db'.
                         </div>
                     `;
                 }
@@ -237,7 +237,7 @@
                 `).join('');
             }
 
-            // Update Personal Ticket
+            // Update Personal Ticket status
             if (currentTicket) {
                 const myFreshTicket = tickets.find(t => t.$id === currentTicket.$id);
                 if (myFreshTicket) {
@@ -249,7 +249,7 @@
                         document.getElementById('wait-estimate').innerHTML = '<span class="text-green-500 font-bold">IT IS YOUR TURN!</span>';
                     } else if (myFreshTicket.status === 'completed') {
                          document.getElementById('wait-estimate').innerHTML = '<span class="text-slate-400">Ticket completed.</span>';
-                         currentTicket = null; // Clear from view after serving
+                         currentTicket = null;
                     } else {
                         const position = waiting.findIndex(t => t.$id === myFreshTicket.$id);
                         document.getElementById('wait-estimate').innerHTML = `People ahead of you: <span class="font-bold">${position >= 0 ? position : 0}</span>`;
@@ -267,7 +267,6 @@
             btn.innerText = "Generating...";
 
             try {
-                // Get highest number to increment
                 const nextNum = (tickets.length > 0) ? Math.max(...tickets.map(t => t.number)) + 1 : 1;
 
                 const doc = await databases.createDocument(
@@ -332,10 +331,8 @@
                 await fetchQueue();
             }
 
-            // Realtime Setup (Wrapped in Try/Catch for Canvas Security restrictions)
             try {
                 client.subscribe(`databases.${DATABASE_ID}.collections.${COLLECTION_ID}.documents`, response => {
-                    console.log("Realtime update received");
                     fetchQueue();
                     if (currentTicket && response.payload.$id === currentTicket.$id && response.payload.status === 'serving') {
                         showToast("🔔 YOUR TURN!");
@@ -344,11 +341,10 @@
                 isRealtimeSupported = true;
                 document.getElementById('connection-status').innerText = "API Online (Realtime)";
             } catch (e) {
-                console.warn("Realtime/WebSocket blocked by browser security. Switching to Polling mode.");
+                console.warn("Realtime/WebSocket blocked. Switching to Polling mode.");
                 isRealtimeSupported = false;
             }
 
-            // Polling Fallback: If Realtime is blocked or connection is shaky, refresh every 5s
             setInterval(() => {
                 fetchQueue();
             }, 5000);
